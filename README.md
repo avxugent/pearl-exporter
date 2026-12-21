@@ -1,6 +1,8 @@
 # Pearl Exporter
 
 [![CI](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml)
+[![Docker build](https://github.com/avxugent/pearl-exporter/actions/workflows/publish.yml/badge.svg)](https://github.com/avxugent/pearl-exporter/actions/workflows/publish.yml)
+[![Container image](https://img.shields.io/badge/ghcr.io-avxugent%2Fpearl--exporter-2496ed?logo=docker&logoColor=white)](https://github.com/avxugent/pearl-exporter/pkgs/container/pearl-exporter)
 [![Dependabot](https://img.shields.io/badge/dependabot-enabled-025e8c?logo=dependabot)](https://github.com/avxugent/pearl-exporter/security/dependabot)
 [![Trivy](https://img.shields.io/badge/image%20scan-trivy-1904da?logo=aqua&logoColor=white)](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)
@@ -15,21 +17,24 @@ This exporter queries the Epiphan Pearl API for various status information (firm
 
 ### Docker
 
-#### Build
+Images are published to the GitHub Container Registry as
+[`ghcr.io/avxugent/pearl-exporter`](https://github.com/avxugent/pearl-exporter/pkgs/container/pearl-exporter)
+(`linux/amd64` and `linux/arm64`; tags `latest`, `master` and the short commit SHA) by
+`.github/workflows/publish.yml` on every push to `master`, after CI passes.
 
-To build the Docker image, run:
+```bash
+docker run -p 8000:8000 ghcr.io/avxugent/pearl-exporter:latest
+```
+
+#### Build locally
 
 ```bash
 docker build -t pearl-exporter .
+docker run -p 8000:8000 pearl-exporter
 ```
 
-#### Run
-
-To run the Docker container:
-
-```bash
-docker run -p 9115:9115 pearl-exporter
-```
+`./build-and-push.sh [tag]` builds and pushes the multi-arch image by hand (needs
+`docker login ghcr.io` with a PAT that has `write:packages`).
 
 ### Manual
 
@@ -40,7 +45,7 @@ docker run -p 9115:9115 pearl-exporter
 
 2.  Run the exporter:
     ```bash
-    python3 pearl_exporter.py
+    sanic pearl_exporter:app --host=0.0.0.0 --port=8000
     ```
 
 ## Credentials (OpenBao)
@@ -100,14 +105,14 @@ The exporter exposes metrics on the `/probe` endpoint. You only need to provide 
 Example:
 
 ```bash
-curl "http://localhost:9115/probe?target=http://pearl.local"
+curl "http://localhost:8000/probe?target=http://pearl.local"
 ```
 
 `user` and `password` query parameters are still accepted as a **fallback** when the
 OpenBao lookup yields nothing:
 
 ```bash
-curl "http://localhost:9115/probe?target=http://pearl.local&user=admin&password=password"
+curl "http://localhost:8000/probe?target=http://pearl.local&user=admin&password=password"
 ```
 
 ### Exposed Metrics
@@ -151,3 +156,6 @@ exporter parses, **not** captured from a physical Pearl Mini — see `CLAUDE.md`
 | Dependency review | `dependency-review.yml` | blocks PRs that add dependencies with high-severity CVEs |
 | Dependabot | `dependabot.yml` | weekly PRs for pip, Docker base image and GitHub Actions |
 | CodeQL | GitHub default setup | static analysis of the Python code (enable under Settings → Code security) |
+
+`publish.yml` only publishes an image after the whole CI workflow has passed, and rebuilds weekly to
+pick up base-image fixes.

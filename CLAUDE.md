@@ -16,7 +16,7 @@ HTTP API and exposes metrics on `/probe`.
 ```bash
 pip install -r requirements.txt
 sanic pearl_exporter:app --port=8000 --host=0.0.0.0
-# or: docker build -t pearl-exporter . && docker run -p 8000:8000 pearl-exporter
+# or: docker run -p 8000:8000 ghcr.io/avxugent/pearl-exporter:latest
 ```
 
 Probe: `curl "http://localhost:8000/probe?target=http://pearl.local"`
@@ -72,3 +72,6 @@ integration vars work directly.
 - Never log credentials. The probe handler logs only hostname + credential source
   (`openbao` / `url-param`).
 - Deployed on Nomad; the `vault`/`template` stanza injects `VAULT_TOKEN`.
+- Image: `ghcr.io/avxugent/pearl-exporter`, published by `.github/workflows/publish.yml`
+  on push to `master` after CI passes (weekly rebuild too). `build-and-push.sh` is the manual
+  fallback.
