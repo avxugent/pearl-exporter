@@ -93,3 +93,10 @@ def test_password_not_logged(stub_device, caplog):
         prober.get_system_info(stub_device.url, "admin", "hunter2-secret")
     assert "hunter2-secret" not in caplog.text
 
+
+def test_no_credentials_sends_no_auth_header(stub_device):
+    # Without OpenBao and URL params both user and password are None; requests would
+    # otherwise send "Basic None:None" (and refuse non-str credentials in 3.0).
+    prober.get_system_info(stub_device.url, None, None)
+    _, headers = stub_device.requests[-1]
+    assert "Authorization" not in headers
