@@ -34,7 +34,7 @@ ruff check . && pytest --cov && scripts/smoke-test.sh
 - `tests/test_http.py` uses Sanic's test client (`sanic-testing`). That client logs request
   URLs itself, so log-leak assertions only look at the exporter's own loggers; the smoke
   test checks the real process log.
-- CI (`.github/workflows/ci.yml`): ruff, pytest on 3.10–3.15, smoke test, pip-audit, Trivy
+- CI (`.github/workflows/ci.yml`): ruff, pytest on 3.11–3.15, smoke test, pip-audit, Trivy
   image scan (fails on fixable HIGH/CRITICAL). Dependabot covers pip, Docker and Actions.
 
 ## Credentials (OpenBao)
@@ -69,6 +69,8 @@ integration vars work directly.
 
 ## Notes
 
+- `requirements.txt` is fully pinned, transitive deps included (RECORD-1547). Change only the
+  direct deps by hand and regenerate the rest as its header says; Dependabot bumps pins.
 - Never log credentials. The probe handler logs only hostname + credential source
   (`openbao` / `url-param`).
 - Deployed on Nomad; the `vault`/`template` stanza injects `VAULT_TOKEN`.
