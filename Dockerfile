@@ -32,7 +32,12 @@ RUN apt-get update \
 COPY --from=builder /install /usr/local
 
 # Copy the application source
-COPY pearl_exporter.py prober.py bao.py ./
+COPY pearl_exporter.py prober.py bao.py access.py ./
+
+# Only probe Pearl Minis: rec<digits> / rectest<digits> under .ugent.be or
+# .private.ugent.be on 80/443 (every Pearl Mini hostname in SAM, 2026-12).
+# Override at runtime; set to an empty string to allow any target.
+ENV PEARL_ALLOWED_HOSTS='rec(test)?\d+\.(private\.)?ugent\.be'
 
 EXPOSE 8000
 

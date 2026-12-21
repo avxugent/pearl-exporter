@@ -2,11 +2,11 @@ import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
 
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
 from sanic import Sanic, response
 
+import access
 import bao
 import prober
 
@@ -18,13 +18,68 @@ NAMESPACE = "pearl"
 
 app = Sanic("PearlExporter")
 
+# Parsed at import, so a bad PEARL_* value stops the exporter at startup.
+ACCESS = access.load()
+
+# Never restricted, so container/orchestrator liveness checks keep working.
+OPEN_PATHS = {"/healthz"}
+
+
+@app.main_process_start
+async def log_access_settings(app, _loop=None):
+    if ACCESS.auth_header:
+        logger.info("HTTP Basic auth enabled (all endpoints except /healthz)")
+    else:
+        logger.warning("HTTP auth NOT configured: /probe and /metrics are open to anyone")
+    if ACCESS.allowed_clients:
+        logger.info(
+            "Client IP allowlist enabled: %s",
+            ", ".join(str(n) for n in ACCESS.allowed_clients),
+        )
+    else:
+        logger.warning("PEARL_ALLOWED_CLIENTS NOT configured: any client IP may call /probe")
+    if ACCESS.allowed_hosts:
+        logger.info(
+            "Probe targets restricted: %d host pattern(s), ports %s",
+            len(ACCESS.allowed_hosts), list(ACCESS.allowed_ports),
+        )
+    else:
+        logger.warning(
+            "PEARL_ALLOWED_HOSTS NOT configured: /probe can target any host "
+            "(and will send it the OpenBao credentials stored for that hostname)"
+        )
+
+
+@app.on_request
+async def check_access(request):
+    if request.path in OPEN_PATHS:
+        return None
+    # Client allowlist first (403), then Basic auth (401). request.ip is the TCP peer;
+    # forwarded headers are not trusted.
+    if not access.client_allowed(ACCESS, request.ip):
+        logger.warning("Rejected request from %s (not in PEARL_ALLOWED_CLIENTS)", request.ip)
+        return response.text("Client not allowed", status=403)
+    if not access.authorized(ACCESS, request.headers.get("authorization")):
+        return response.text(
+            "Unauthorized",
+            status=401,
+            headers={"WWW-Authenticate": 'Basic realm="pearl-exporter", charset="UTF-8"'},
+        )
+    return None
+
+
+@app.route("/healthz")
+async def healthz(request):
+    return response.text("OK")
+
+
 @app.route("/")
 async def index(request):
     return response.html("""<html>
     <head><title>Pearl Exporter</title></head>
     <body>
     <h1>Pearl Exporter</h1>
-    <p><a href="probe?target=pearl.local">Probe pearl.local for epiphan pearl metrics</a></p>
+    <p><a href="probe?target=http://pearl.local">Probe pearl.local for epiphan pearl metrics</a></p>
     <p><a href="metrics">Metrics</a></p>
     </body></html>""")
 
@@ -41,9 +96,19 @@ async def probe(request):
     if not target:
         return response.text("Target parameter is missing", status=400)
 
-    # Resolve the device hostname from the target URL (handles scheme, port).
-    parsed = urlparse(target if "://" in target else f"//{target}")
-    hostname = parsed.hostname or target
+    try:
+        parsed = access.parse_target(target)
+    except ValueError as exc:
+        return response.text(f"Invalid target: {exc}", status=400)
+    hostname = parsed.hostname
+
+    # Checked before the OpenBao lookup, so a rejected target never gets credentials.
+    if not access.target_allowed(ACCESS, parsed):
+        logger.warning(
+            "Rejected probe for %s:%d (not in PEARL_ALLOWED_HOSTS/PEARL_ALLOWED_PORTS)",
+            hostname, parsed.port,
+        )
+        return response.text("Target host/port not allowed", status=403)
 
     # OpenBao first, fall back to URL query params for backwards compatibility.
     creds = bao.get_credentials(hostname)
@@ -58,7 +123,7 @@ async def probe(request):
     logger.info(f"Beginning epiphan pearl probe for {hostname} (credential source: {source})")
 
     # Run the blocking probe logic in a separate thread
-    registry = await asyncio.to_thread(run_probe, target, user, password)
+    registry = await asyncio.to_thread(run_probe, parsed.url, user, password)
 
     return response.raw(generate_latest(registry), content_type=CONTENT_TYPE_LATEST)
 

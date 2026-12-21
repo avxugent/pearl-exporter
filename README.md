@@ -97,6 +97,42 @@ template {
 (With Nomad Workload Identity / native integration, the token is provided automatically;
 the exporter stays agnostic to how it was obtained.)
 
+## Access control
+
+All settings are environment variables, all optional; each defaults to off (open, with a
+startup warning) except `PEARL_ALLOWED_HOSTS`, which the Docker image sets. `/healthz` is never
+restricted, so container/orchestrator health checks keep working.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `PEARL_AUTH_USERNAME` / `PEARL_AUTH_PASSWORD` | — | HTTP Basic auth for `/`, `/probe` and `/metrics`; wrong or missing credentials get `401`. Set both or neither (one alone stops the exporter at startup). |
+| `PEARL_ALLOWED_CLIENTS` | — | Comma-separated IPs/CIDRs that may call `/`, `/probe` and `/metrics`; others get `403` (checked before auth). |
+| `PEARL_ALLOWED_HOSTS` | image: `rec(test)?\d+\.(private\.)?ugent\.be` | Comma-separated regexes the `target` hostname must fully match (literal string, no DNS); others get `403` and **no OpenBao lookup happens**. Empty = any host. |
+| `PEARL_ALLOWED_PORTS` | `80,443` | Ports a `target` may use (only enforced when `PEARL_ALLOWED_HOSTS` is set). |
+
+Why the target allowlist matters: without it, anyone who can reach the exporter can point
+`target` at a host of their choice and receive the OpenBao credentials stored for that hostname
+as a Basic auth header. The image default matches every Pearl Mini hostname in SAM
+(`rec<digits>` and the lab's `rectest<digits>` under `.ugent.be` / `.private.ugent.be`).
+
+`target` must be `http(s)://host[:port]` (a bare `host[:port]` gets `http://`); anything with a
+path, query, fragment or `user@` gets `400`.
+
+The client allowlist checks the TCP peer address and does not trust `X-Forwarded-For`: behind a
+reverse proxy or load balancer the exporter only sees the proxy, so enforce the ACL there. The
+exporter speaks plain HTTP, so only rely on Basic auth behind a TLS-terminating proxy.
+
+On the Prometheus side, add `basic_auth` to the scrape job when auth is set:
+
+```yaml
+scrape_configs:
+  - job_name: pearl
+    metrics_path: /probe
+    basic_auth:
+      username: prometheus
+      password_file: /etc/prometheus/pearl.pass
+```
+
 ## Metrics
 
 The exporter exposes metrics on the `/probe` endpoint. You only need to provide the

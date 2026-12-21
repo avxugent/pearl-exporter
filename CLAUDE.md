@@ -10,6 +10,8 @@ HTTP API and exposes metrics on `/probe`.
 - `prober.py` — Pearl API client. `do_request` uses HTTP Basic Auth; `verify=False`
   for the device's self-signed cert.
 - `bao.py` — OpenBao credential lookup.
+- `access.py` — access control (RECORD-1543): `PEARL_*` env parsing, client allowlist,
+  Basic auth, `target` parsing and target allowlist.
 
 ## Run
 
@@ -36,6 +38,22 @@ ruff check . && pytest --cov && scripts/smoke-test.sh
   test checks the real process log.
 - CI (`.github/workflows/ci.yml`): ruff, pytest on 3.11–3.15, smoke test, pip-audit, Trivy
   image scan (fails on fixable HIGH/CRITICAL). Dependabot covers pip, Docker and Actions.
+
+## Access control
+
+Same design as the other exporters (lw3/extronsis/pjlink: Basic auth; gude/pjlink: allowlists),
+but env-only because there is no config file. `access.load()` runs at import (`ACCESS` in
+`pearl_exporter.py`), so a bad value stops startup. Note: the `sanic` CLI still exits 0 when
+app loading fails.
+- Order in the `check_access` request middleware: client allowlist (403) → Basic auth (401).
+  `/healthz` is exempt. `request.ip` is the TCP peer; forwarded headers are not trusted.
+- `/probe`: `access.parse_target()` reduces `target` to `scheme://host[:port]` (rejects
+  userinfo/path/query/fragment, 400) and the prober connects to *that* URL, so the allowlist,
+  the OpenBao key and the connection always use the same host. `target_allowed()` (403) runs
+  *before* `bao.get_credentials`.
+- The Dockerfile ships `PEARL_ALLOWED_HOSTS='rec(test)?\d+\.(private\.)?ugent\.be'`: every
+  Pearl Mini hostname in SAM as of 2026-12. Keep `SHIPPED_HOSTS` in
+  `tests/test_access_control.py` in sync. Auth and the client allowlist are off in the image.
 
 ## Credentials (OpenBao)
 
