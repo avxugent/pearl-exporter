@@ -1,5 +1,6 @@
-import requests
 import logging
+
+import requests
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -20,7 +21,8 @@ def do_request(url, user, password, method="GET", session=None):
         response = requester.request(
             method,
             url,
-            auth=(user, password),
+            # No credentials at all -> no Authorization header, not 'Basic None:None'.
+            auth=(user, password) if user is not None else None,
             verify=False,  # InsecureSkipVerify: true
             timeout=5,  # Good practice to add timeout
         )
