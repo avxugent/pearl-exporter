@@ -14,7 +14,7 @@ STUB_PORT="${STUB_PORT:-18001}"
 BASE="http://127.0.0.1:${PORT}"
 cd "$(dirname "$0")/.."
 LOG_DIR="$(mktemp -d)"
-trap 'kill "${pid:-}" "${stub:-}" 2>/dev/null; rm -rf "$LOG_DIR"' EXIT
+trap 'kill "${pid:-}" "${stub:-}" "${pid2:-}" "${pid3:-}" 2>/dev/null; rm -rf "$LOG_DIR"' EXIT
 
 fail=0
 check() { # check <description> <expected-http-code> <curl args...>
@@ -69,19 +69,27 @@ ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
 stub=$!
 
+wait_up() { # wait_up <port>
+    for _ in $(seq 1 60); do
+        curl -s -m 1 -o /dev/null "http://127.0.0.1:$1/healthz" && return
+        sleep 0.5
+    done
+}
+
 # No BAO_ADDR/VAULT_ADDR: the OpenBao lookup is skipped and URL params are used.
+# No PEARL_* access settings: everything open (the stub lives on 127.0.0.1).
 env -u BAO_ADDR -u VAULT_ADDR -u BAO_TOKEN -u VAULT_TOKEN \
+    -u PEARL_AUTH_USERNAME -u PEARL_AUTH_PASSWORD -u PEARL_ALLOWED_CLIENTS \
+    -u PEARL_ALLOWED_HOSTS -u PEARL_ALLOWED_PORTS \
     "$PYTHON" -m sanic pearl_exporter:app --host 127.0.0.1 --port "$PORT" --workers=2 \
     >"$LOG_DIR/exporter.log" 2>&1 &
 pid=$!
 
-for _ in $(seq 1 60); do
-    curl -s -m 1 -o /dev/null "$BASE/" && break
-    sleep 0.5
-done
+wait_up "$PORT"
 
 SECRET="smoke-s3cret-$$"
 PROBE="$BASE/probe?target=http://127.0.0.1:${STUB_PORT}&user=admin&password=${SECRET}"
+check    "healthz"                    200 "$BASE/healthz"
 check    "index page"                 200 "$BASE/"
 check    "self-metrics"               200 "$BASE/metrics"
 check    "unknown path"               404 "$BASE/nope"
@@ -102,6 +110,61 @@ if grep -qF "credential source: url-param" "$LOG_DIR/exporter.log"; then
     echo "ok   credential source logged"
 else
     echo "FAIL credential source not logged"
+    fail=1
+fi
+
+if grep -q "HTTP auth NOT configured" "$LOG_DIR/exporter.log"; then
+    echo "ok   open-config warning logged"
+else
+    echo "FAIL no startup warning for the open config"
+    fail=1
+fi
+
+# Access control (RECORD-1543): instance 2 only admits a foreign client IP; instance 3
+# requires Basic auth and only probes rec*.ugent.be hosts (the image default pattern).
+PORT2=$((PORT + 2))
+PORT3=$((PORT + 3))
+env -u BAO_ADDR -u VAULT_ADDR PEARL_ALLOWED_CLIENTS=203.0.113.0/24 \
+    "$PYTHON" -m sanic pearl_exporter:app --host 127.0.0.1 --port "$PORT2" --single-process \
+    >"$LOG_DIR/exporter2.log" 2>&1 &
+pid2=$!
+env -u BAO_ADDR -u VAULT_ADDR PEARL_AUTH_USERNAME=prom PEARL_AUTH_PASSWORD=smoke-pw \
+    PEARL_ALLOWED_HOSTS='rec(test)?\d+\.(private\.)?ugent\.be' \
+    "$PYTHON" -m sanic pearl_exporter:app --host 127.0.0.1 --port "$PORT3" --single-process \
+    >"$LOG_DIR/exporter3.log" 2>&1 &
+pid3=$!
+wait_up "$PORT2"
+wait_up "$PORT3"
+B2="http://127.0.0.1:${PORT2}"
+B3="http://127.0.0.1:${PORT3}"
+check "client outside allowlist"         403 "$B2/metrics"
+check "probe from disallowed client"     403 "$B2/probe?target=http://rec0409001.ugent.be"
+check "healthz open to any client"       200 "$B2/healthz"
+check "probe without credentials"        401 "$B3/probe?target=http://rec0409001.ugent.be"
+check "probe with wrong credentials"     401 -u prom:wrong "$B3/"
+check "index with credentials"           200 -u prom:smoke-pw "$B3/"
+check "healthz open without credentials" 200 "$B3/healthz"
+check "target outside allowed hosts"     403 -u prom:smoke-pw "$B3/probe?target=http://evil.example.com"
+check "lookalike target"                 403 -u prom:smoke-pw "$B3/probe?target=http://rec1.ugent.be.evil.com"
+check "target port outside 80/443"       403 -u prom:smoke-pw "$B3/probe?target=http://rec1.ugent.be:22"
+check "target with userinfo"             400 -u prom:smoke-pw "$B3/probe?target=http://x@rec1.ugent.be"
+kill -TERM "$pid2" "$pid3" 2>/dev/null
+wait "$pid2" "$pid3" 2>/dev/null
+
+# Half-configured auth must refuse to start. (The sanic CLI exits 0 even when loading
+# the app fails, so check that it stopped without serving and logged the error.)
+PORT4=$((PORT + 4))
+env PEARL_AUTH_USERNAME=prom timeout 20 "$PYTHON" -m sanic pearl_exporter:app \
+    --host 127.0.0.1 --port "$PORT4" --single-process >"$LOG_DIR/exporter4.log" 2>&1
+rc=$?
+if [ "$rc" = 124 ] || curl -s -m 1 -o /dev/null "http://127.0.0.1:${PORT4}/healthz"; then
+    echo "FAIL half-configured auth: exporter kept running"
+    fail=1
+elif grep -q "must be set together" "$LOG_DIR/exporter4.log"; then
+    echo "ok   half-configured auth refuses to start"
+else
+    echo "FAIL half-configured auth: stopped without the expected error"
+    cat "$LOG_DIR/exporter4.log"
     fail=1
 fi
 

@@ -76,7 +76,7 @@ def test_probe_falls_back_to_url_params(stub_device, no_bao):
         ("https://pearl.local:8443/", "pearl.local"),
         ("pearl.local", "pearl.local"),
         ("pearl.local:8080", "pearl.local"),
-        ("http://user:pw@Pearl.Local", "pearl.local"),
+        ("http://Pearl.Local/", "pearl.local"),
     ],
 )
 def test_hostname_parsed_for_openbao_lookup(monkeypatch, target, hostname):
