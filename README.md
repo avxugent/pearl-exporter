@@ -5,7 +5,7 @@
 [![Container image](https://img.shields.io/badge/ghcr.io-avxugent%2Fpearl--exporter-2496ed?logo=docker&logoColor=white)](https://github.com/avxugent/pearl-exporter/pkgs/container/pearl-exporter)
 [![Dependabot](https://img.shields.io/badge/dependabot-enabled-025e8c?logo=dependabot)](https://github.com/avxugent/pearl-exporter/security/dependabot)
 [![Trivy](https://img.shields.io/badge/image%20scan-trivy-1904da?logo=aqua&logoColor=white)](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue?logo=python&logoColor=white)
 ![Code style: ruff](https://img.shields.io/badge/lint-ruff-261230?logo=ruff)
 [![License: MIT](https://img.shields.io/github/license/avxugent/pearl-exporter)](LICENSE)
 
@@ -149,7 +149,7 @@ exporter parses, **not** captured from a physical Pearl Mini — see `CLAUDE.md`
 | Check | Where | What it covers |
 |---|---|---|
 | Ruff | `ci.yml` | lint + static security rules (flake8-bandit) |
-| pytest | `ci.yml` | Python 3.10–3.15 matrix, with coverage |
+| pytest | `ci.yml` | Python 3.11–3.15 matrix, with coverage |
 | Smoke test | `ci.yml` | real `sanic` process, endpoints, no credentials in the log, graceful SIGTERM |
 | pip-audit | `ci.yml` (weekly too) | known CVEs in `requirements.txt` |
 | Trivy | `ci.yml` (weekly too) | fixable HIGH/CRITICAL CVEs in the Docker image; SARIF goes to the Security tab |
