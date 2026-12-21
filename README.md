@@ -1,5 +1,12 @@
 # Pearl Exporter
 
+[![CI](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml)
+[![Dependabot](https://img.shields.io/badge/dependabot-enabled-025e8c?logo=dependabot)](https://github.com/avxugent/pearl-exporter/security/dependabot)
+[![Trivy](https://img.shields.io/badge/image%20scan-trivy-1904da?logo=aqua&logoColor=white)](https://github.com/avxugent/pearl-exporter/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)
+![Code style: ruff](https://img.shields.io/badge/lint-ruff-261230?logo=ruff)
+[![License: MIT](https://img.shields.io/github/license/avxugent/pearl-exporter)](LICENSE)
+
 A Prometheus exporter for Epiphan Pearl devices, written in Python.
 
 This exporter queries the Epiphan Pearl API for various status information (firmware, system, storage, recorders, channels, SDI, HDMI, audio) and exposes them as Prometheus metrics.
@@ -117,3 +124,30 @@ curl "http://localhost:9115/probe?target=http://pearl.local&user=admin&password=
 -   `pearl_hdmi_status`: Returns information regarding the HDMI channel (labels: `resolution`).
 -   `pearl_rca_audio_status`: Returns the current audio levels for the RCA/line-in audio input (labels: `channel`, `type`).
 -   `pearl_xlr_audio_status`: Returns the current audio levels for the XLR audio input (labels: `channel`, `type`).
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .                      # lint, includes bandit (S) security rules
+pytest --cov                      # unit + stub-device tests (no real Pearl needed)
+scripts/smoke-test.sh             # starts the real exporter against a stub Pearl device
+pip-audit -r requirements.txt     # known-vulnerable dependencies
+```
+
+The tests run a stub Pearl device over real HTTP on loopback, so they exercise the real
+`requests` calls, Basic Auth and the Sanic routes. Its responses are shaped from what the
+exporter parses, **not** captured from a physical Pearl Mini — see `CLAUDE.md`.
+
+### CI and security scanning
+
+| Check | Where | What it covers |
+|---|---|---|
+| Ruff | `ci.yml` | lint + static security rules (flake8-bandit) |
+| pytest | `ci.yml` | Python 3.10–3.15 matrix, with coverage |
+| Smoke test | `ci.yml` | real `sanic` process, endpoints, no credentials in the log, graceful SIGTERM |
+| pip-audit | `ci.yml` (weekly too) | known CVEs in `requirements.txt` |
+| Trivy | `ci.yml` (weekly too) | fixable HIGH/CRITICAL CVEs in the Docker image; SARIF goes to the Security tab |
+| Dependency review | `dependency-review.yml` | blocks PRs that add dependencies with high-severity CVEs |
+| Dependabot | `dependabot.yml` | weekly PRs for pip, Docker base image and GitHub Actions |
+| CodeQL | GitHub default setup | static analysis of the Python code (enable under Settings → Code security) |

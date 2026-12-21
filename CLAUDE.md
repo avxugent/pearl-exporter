@@ -21,6 +21,22 @@ sanic pearl_exporter:app --port=8000 --host=0.0.0.0
 
 Probe: `curl "http://localhost:8000/probe?target=http://pearl.local"`
 
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && pytest --cov && scripts/smoke-test.sh
+```
+
+- `tests/conftest.py` runs a stub Pearl device over real HTTP. Its payloads are shaped from
+  what `prober.py`/`run_probe` parse, **not** captured from a real Pearl Mini: when touching
+  an endpoint, check the real API response too.
+- `tests/test_http.py` uses Sanic's test client (`sanic-testing`). That client logs request
+  URLs itself, so log-leak assertions only look at the exporter's own loggers; the smoke
+  test checks the real process log.
+- CI (`.github/workflows/ci.yml`): ruff, pytest on 3.10–3.15, smoke test, pip-audit, Trivy
+  image scan (fails on fixable HIGH/CRITICAL). Dependabot covers pip, Docker and Actions.
+
 ## Credentials (OpenBao)
 
 `/probe` looks up each device's `username`/`password` in OpenBao (Vault-compatible,

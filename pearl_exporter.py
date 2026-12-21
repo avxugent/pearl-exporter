@@ -1,13 +1,14 @@
-import time
-import logging
 import asyncio
+import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
-from sanic import Sanic, response
-from prometheus_client import CollectorRegistry, Gauge, generate_latest, CONTENT_TYPE_LATEST
 
-import prober
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
+from sanic import Sanic, response
+
 import bao
+import prober
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -29,7 +30,9 @@ async def index(request):
 
 @app.route("/metrics")
 async def metrics(request):
-    return response.text(generate_latest(CollectorRegistry()).decode('utf-8'), content_type=CONTENT_TYPE_LATEST)
+    return response.text(
+        generate_latest(CollectorRegistry()).decode('utf-8'), content_type=CONTENT_TYPE_LATEST
+    )
 
 @app.route("/probe")
 async def probe(request):
@@ -56,29 +59,111 @@ async def probe(request):
 
     # Run the blocking probe logic in a separate thread
     registry = await asyncio.to_thread(run_probe, target, user, password)
-    
+
     return response.raw(generate_latest(registry), content_type=CONTENT_TYPE_LATEST)
 
 def run_probe(target, user, password):
     registry = CollectorRegistry()
-    
+
     # Define Metrics
-    probe_success = Gauge('probe_success', 'Displays whether or not the probe was a success', registry=registry)
-    probe_duration = Gauge('probe_duration_seconds', 'Returns how long the probe took to complete in seconds', registry=registry)
-    
-    probe_info = Gauge('system_info', 'Returns system info for the probed device', ['version', 'revision', 'product_id', 'product_name', 'uptime'], namespace=NAMESPACE, registry=registry)
-    probe_storage = Gauge('storage', 'Returns the current status for the storage devices attached', ['type'], namespace=NAMESPACE, registry=registry)
-    probe_cpu = Gauge('cpu_info', 'Returns information regarding the systems cpu load and temperature', ['type'], namespace=NAMESPACE, registry=registry)
-    probe_cpu_temp = Gauge('cpu_temp', 'Current temperature for the CPU', namespace=NAMESPACE, registry=registry)
-    probe_recorder = Gauge('recorder_info', 'Returns information regarding the configured recorders', ['id'], namespace=NAMESPACE, registry=registry)
-    probe_channels = Gauge('channels_info', 'Returns information regarding the configured channels and their publishers', ['id', 'status', 'type'], namespace=NAMESPACE, registry=registry)
-    probe_sdi_status = Gauge('sdi_status', 'Returns information regarding the SDI channel, sets the value to the current fps', ['resolution'], namespace=NAMESPACE, registry=registry)
-    probe_hdmi_status = Gauge('hdmi_status', 'Returns information regarding the HDMI channel, sets the value to the current fps', ['resolution'], namespace=NAMESPACE, registry=registry)
-    probe_rca_status = Gauge('rca_audio_status', 'Returns the current audio levels for the RCA/line in audio input', ['channel', 'type'], namespace=NAMESPACE, registry=registry)
-    probe_xlr_status = Gauge('xlr_audio_status', 'Returns the current audio levels for the XLR audio input', ['channel', 'type'], namespace=NAMESPACE, registry=registry)
-    probe_scheduled_events = Gauge('scheduled_events', 'Returns the number of scheduled events', namespace=NAMESPACE, registry=registry)
-    probe_last_recording = Gauge('last_recording', 'Returns the time of the last recording', namespace=NAMESPACE, registry=registry)
-    probe_finished_events = Gauge('finished_events', 'Returns the number of finished events', namespace=NAMESPACE, registry=registry)
+    probe_success = Gauge(
+        'probe_success',
+        'Displays whether or not the probe was a success',
+        registry=registry,
+    )
+    probe_duration = Gauge(
+        'probe_duration_seconds',
+        'Returns how long the probe took to complete in seconds',
+        registry=registry,
+    )
+
+    probe_info = Gauge(
+        'system_info',
+        'Returns system info for the probed device',
+        ['version', 'revision', 'product_id', 'product_name', 'uptime'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_storage = Gauge(
+        'storage',
+        'Returns the current status for the storage devices attached',
+        ['type'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_cpu = Gauge(
+        'cpu_info',
+        'Returns information regarding the systems cpu load and temperature',
+        ['type'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_cpu_temp = Gauge(
+        'cpu_temp',
+        'Current temperature for the CPU',
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_recorder = Gauge(
+        'recorder_info',
+        'Returns information regarding the configured recorders',
+        ['id'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_channels = Gauge(
+        'channels_info',
+        'Returns information regarding the configured channels and their publishers',
+        ['id', 'status', 'type'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_sdi_status = Gauge(
+        'sdi_status',
+        'Returns information regarding the SDI channel, sets the value to the current fps',
+        ['resolution'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_hdmi_status = Gauge(
+        'hdmi_status',
+        'Returns information regarding the HDMI channel, sets the value to the current fps',
+        ['resolution'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_rca_status = Gauge(
+        'rca_audio_status',
+        'Returns the current audio levels for the RCA/line in audio input',
+        ['channel', 'type'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_xlr_status = Gauge(
+        'xlr_audio_status',
+        'Returns the current audio levels for the XLR audio input',
+        ['channel', 'type'],
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_scheduled_events = Gauge(
+        'scheduled_events',
+        'Returns the number of scheduled events',
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_last_recording = Gauge(
+        'last_recording',
+        'Returns the time of the last recording',
+        namespace=NAMESPACE,
+        registry=registry,
+    )
+    probe_finished_events = Gauge(
+        'finished_events',
+        'Returns the number of finished events',
+        namespace=NAMESPACE,
+        registry=registry,
+    )
 
     start_time = time.time()
     logger.info(f"Probing target : {target}")
@@ -86,17 +171,20 @@ def run_probe(target, user, password):
     # Fetch every endpoint concurrently over one keep-alive session. Each task is
     # independent: a failure records None for that key only, so one bad call no longer
     # suppresses every other metric. probe_success reflects whether all calls succeeded.
+    def call(fn, s):
+        return fn(target, user, password, session=s)
+
     tasks = {
-        "firmware": lambda s: prober.get_firmware_version(target, user, password, session=s).get('result', {}),
-        "system": lambda s: prober.get_system_info(target, user, password, session=s).get('result'),
-        "storage": lambda s: prober.get_storage_info(target, user, password, session=s).get('result'),
-        "channels": lambda s: prober.get_channel_info(target, user, password, session=s).get('result'),
-        "recorders": lambda s: prober.get_recorder_info(target, user, password, session=s).get('result'),
-        "sources": lambda s: prober.get_sources_status(target, user, password, session=s).get('result'),
-        "rca": lambda s: prober.get_rca_volume_status(target, user, password, session=s).get('result'),
-        "xlr": lambda s: prober.get_xlr_volume_status(target, user, password, session=s).get('result'),
-        "finished": lambda s: prober.get_finished_events(target, user, password, session=s),
-        "scheduled": lambda s: prober.get_scheduled_events(target, user, password, session=s),
+        "firmware": lambda s: call(prober.get_firmware_version, s).get('result', {}),
+        "system": lambda s: call(prober.get_system_info, s).get('result'),
+        "storage": lambda s: call(prober.get_storage_info, s).get('result'),
+        "channels": lambda s: call(prober.get_channel_info, s).get('result'),
+        "recorders": lambda s: call(prober.get_recorder_info, s).get('result'),
+        "sources": lambda s: call(prober.get_sources_status, s).get('result'),
+        "rca": lambda s: call(prober.get_rca_volume_status, s).get('result'),
+        "xlr": lambda s: call(prober.get_xlr_volume_status, s).get('result'),
+        "finished": lambda s: call(prober.get_finished_events, s),
+        "scheduled": lambda s: call(prober.get_scheduled_events, s),
     }
 
     data = {}
@@ -157,10 +245,16 @@ def run_probe(target, user, password):
                 c_id = channel.get('id')
                 status = channel.get('status', {})
                 state = status.get('state')
-                
-                probe_channels.labels(id=c_id, status=state, type="nosignal").set(float(status.get('nosignal', 0)))
-                probe_channels.labels(id=c_id, status=state, type="bitrate").set(float(status.get('bitrate', 0)))
-                probe_channels.labels(id=c_id, status=state, type="duration").set(float(status.get('duration', 0)))
+
+                probe_channels.labels(id=c_id, status=state, type="nosignal").set(
+                    float(status.get('nosignal', 0))
+                )
+                probe_channels.labels(id=c_id, status=state, type="bitrate").set(
+                    float(status.get('bitrate', 0))
+                )
+                probe_channels.labels(id=c_id, status=state, type="duration").set(
+                    float(status.get('duration', 0))
+                )
 
         if recorder_info:
             for recorder in recorder_info:
@@ -174,12 +268,16 @@ def run_probe(target, user, password):
             # Go code accesses index 0
             sdi_item = sdi_info[0]
             video_status = sdi_item.get('status', {}).get('video', {})
-            probe_sdi_status.labels(resolution=video_status.get('resolution', 'unknown')).set(float(video_status.get('actual_fps', 0)))
+            probe_sdi_status.labels(
+                resolution=video_status.get('resolution', 'unknown')
+            ).set(float(video_status.get('actual_fps', 0)))
 
         if hdmi_info and len(hdmi_info) > 0:
             hdmi_item = hdmi_info[0]
             video_status = hdmi_item.get('status', {}).get('video', {})
-            probe_hdmi_status.labels(resolution=video_status.get('resolution', 'unknown')).set(float(video_status.get('actual_fps', 0)))
+            probe_hdmi_status.labels(
+                resolution=video_status.get('resolution', 'unknown')
+            ).set(float(video_status.get('actual_fps', 0)))
 
         if rca_info:
             peaks = rca_info.get('peak', [])
@@ -215,9 +313,9 @@ def run_probe(target, user, password):
     except Exception as e:
         logger.error(f"Probe failed with unexpected error: {e}")
         probe_success.set(0)
-    
+
     duration = time.time() - start_time
     probe_duration.set(duration)
     logger.info(f"Probe finished, duration: {duration}")
-    
+
     return registry
